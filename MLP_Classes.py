@@ -1,6 +1,6 @@
 import random
 import torch
-import MLP_Classes
+import MLP_Functionality
 import torch.nn.functional as F
 import sys
 from PySide6.QtWidgets import (
@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QTextEdit,
-    QPushButton  # adaugă și altele dacă ai nevoie
+    QPushButton  # adaugă și altele dacă ai nevoie # sunt ok, mai fac eu altele care sa n aiba treaba fornow
 )
 
 class Linear: # first layer, just matrix mul + bias
@@ -20,13 +20,17 @@ class Linear: # first layer, just matrix mul + bias
     def __init__(self , fan_in , fan_out , bias = True):
         
         self.weight = torch.randn((fan_in,fan_out)) * (5/3)/fan_in**0.5 #kaiming init
-        self.bias = torch.zeros(fan_out)
+        
+        if bias == True:
+            self.bias = torch.zeros(fan_out)
+        else:
+            self.bias = None
 
     def __call__(self , x):
         
-        self.out = x @ self.weight
+        self.out = x @ self.weight # (batch_size, fan_in) * (fan_in, fan_out) = (batch_size, fan_out)
         
-        if self.bias is not None:
+        if self.bias is not None: # thanks to pytorch, adds to each line the free term
             self.out += self.bias
         
         return self.out 
@@ -39,7 +43,7 @@ class BatchNorm1d: # batch normalisation
     def __init__(self , dim , eps = 1e-5 , momentum = 0.1):
         
         self.eps = eps # for batch norm
-        self.momentum = momentum
+        self.momentum = momentum # for moving average
         self.training = True # if trained later
 
         self.gamma = torch.ones(dim) # scale
@@ -51,7 +55,7 @@ class BatchNorm1d: # batch normalisation
     def __call__(self, x):
         
         if self.training: # if its training and we have new batch
-            xmean = x.mean(0,keepdim=True)
+            xmean = x.mean(0,keepdim=True) # goes thru each feature(column mean, var)
             xvar = x.var(0,keepdim=True)
 
         else:
@@ -83,10 +87,10 @@ class Tanh: # simple tanh layer
 
 class Embedding: # attribute embeddings accordingly ; cleaner code
     
-    def __init__(self , num_emb , emb_dim):
+    def __init__(self, num_emb, emb_dim):
         self.weight = torch.randn((num_emb , emb_dim))
         
-    def __call__(self , indexes):
+    def __call__(self, indexes):
         
         self.out = self.weight[indexes]
         return self.out
@@ -106,7 +110,7 @@ class Flatten: # flatten so we can broadcast
 
 class Sequential: # do it in order so we dont have the order exposed
 
-    def __init__(self,layers):
+    def __init__(self, layers):
         self.layers = layers
     
     def __call__(self, x):
@@ -128,8 +132,6 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        self.layer_container = ["Embedding", "Flatten"]
-
         self.setWindowTitle("MLP Visualiser")
         self.resize(800,600)
 
@@ -148,6 +150,7 @@ class MainWindow(QMainWindow):
         add_b.clicked.connect(self.add_layer)
         top_layout.addWidget(add_b)
 
+
         bottom_layout = QHBoxLayout()
         bottom_layout.addWidget(QLabel("Result"))
 
@@ -158,6 +161,7 @@ class MainWindow(QMainWindow):
         self.text_box = QTextEdit()
         self.text_box.setReadOnly(True)
         bottom_layout.addWidget(self.text_box)
+
 
         main_layout.addLayout(top_layout)
         main_layout.addLayout(bottom_layout)
@@ -171,9 +175,15 @@ class MainWindow(QMainWindow):
 
 
     def add_layer(self):
+        
+        if not MLP_Functionality.layers_for_model:
+            MLP_Functionality.load_layers("Embedding")
+            MLP_Functionality.load_layers("Flatten")
+
         selected_layer = self.layer_combo.currentText()
-        self.layer_container.append(selected_layer)
+        MLP_Functionality.load_layers(selected_layer)
 
     def print_layers(self):
-        for i in range(len(self.layer_container)):
-            print(f"{i + 1}th layer --> {self.layer_container[i]}")
+        for i,text in enumerate(MLP_Functionality.layers_for_model):
+            print(f"Layer {i+1} --> ", text)
+        
