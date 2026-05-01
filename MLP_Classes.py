@@ -1,8 +1,13 @@
 import random
 import torch
-import MLP_Functionality
 import torch.nn.functional as F
 import sys
+from PySide6.QtCore import (
+    Qt,
+    QRectF,
+    QLineF,
+    QPointF
+)
 from PySide6.QtWidgets import (
     QApplication, 
     QMainWindow, 
@@ -12,7 +17,19 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QTextEdit,
-    QPushButton  # adaugă și altele dacă ai nevoie # sunt ok, mai fac eu altele care sa n aiba treaba fornow
+    QPushButton,
+    QGraphicsScene,
+    QGraphicsView,
+    QGraphicsRectItem,
+    QGraphicsTextItem,
+    QGraphicsLineItem
+)
+from PySide6.QtGui import (
+    QPen,
+    QBrush,
+    QColor,
+    QFont,
+    QPainter
 )
 
 class Linear: # first layer, just matrix mul + bias
@@ -127,20 +144,77 @@ class Sequential: # do it in order so we dont have the order exposed
 
 # classes for window
 
+class Node(QGraphicsRectItem):
+    width = 100
+    height = 50
+
+    def __init__(self, label, x, y):
+        super().__init__(0, 0, self.width, self.height) # QGraphicsRectItem(x, y, width, height)
+
+        self.setPos(x, y) # sets position of node
+
+        self.setBrush(QBrush(QColor("#FFFFFF"))) # dark fill
+        self.setPen(QPen(QColor("#000000"), 2)) # light blue border
+        
+        self._label = QGraphicsTextItem(label, parent=self)
+        self._center_label()
+
+    def _center_label(self):
+        text_rect = self._label.boundingRect() # takes the bounds of the text
+        self._label.setPos((self.width - text_rect.width())/2, (self.height - text_rect.height())/2)
+        # good formula to center, thanks web
+
+    def center(self) -> QPointF: # for retunr type, we add y since y grows downwards apparently in pyside graph thingamajig
+        return self.pos() + QPointF(self.width / 2, self.height / 2)
+ 
+    def right_port(self) -> QPointF:
+        return self.pos() + QPointF(self.width, self.height / 2)
+ 
+    def left_port(self) -> QPointF:
+        return self.pos() + QPointF(0, self.height / 2)
+        
+    def connect_to(self, other: "Node"):
+        scene = self.scene()
+        if scene is None:
+            print("Error. Scene hasn't been created yet")
+            return
+
+        p1 = self.right_port() # right mid of n1
+        p2 = other.left_port() # left mid of n2
+
+        pen = QPen(QColor("#000000"), 2)
+        pen.setCapStyle(Qt.RoundCap)
+
+        scene.addLine(QLineF(p1, p2), pen)
+
+        # arrowhead, nice formula thanks web!
+        tip = p2
+        ah = 10
+        wing1 = QPointF(tip.x() - ah, tip.y() - ah * 0.5)
+        wing2 = QPointF(tip.x() - ah, tip.y() + ah * 0.5)
+
+        scene.addLine(QLineF(tip, wing1), pen)
+        scene.addLine(QLineF(tip, wing2), pen)
+
+
 class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-
         self.setWindowTitle("MLP Visualiser")
         self.resize(800,600)
+        self.create_main_window()
 
+    def create_main_window(self):
         centre = QWidget()
         main_layout = QVBoxLayout()
 
+        # top layer
 
         top_layout = QVBoxLayout()
-        top_layout.addWidget(QLabel("Select layer type"))
+        lab1 = QLabel("Select layer type")
+        lab1.setAlignment(Qt.AlignCenter)
+        top_layout.addWidget(lab1)
 
         self.layer_combo = QComboBox()
         self.layer_combo.addItems(["Linear", "Tanh", "BatchNorm1d"])
@@ -150,40 +224,41 @@ class MainWindow(QMainWindow):
         add_b.clicked.connect(self.add_layer)
         top_layout.addWidget(add_b)
 
+        print_b = QPushButton("Build graph")
+        print_b.clicked.connect(self.build_graph)
+        top_layout.addWidget(print_b)
 
-        bottom_layout = QHBoxLayout()
-        bottom_layout.addWidget(QLabel("Result"))
+        # bottom layer
 
-        print_b = QPushButton("Print")
-        print_b.clicked.connect(self.print_layers)
-        bottom_layout.addWidget(print_b)
-
-        self.text_box = QTextEdit()
-        self.text_box.setReadOnly(True)
-        bottom_layout.addWidget(self.text_box)
-
+        self.scene = QGraphicsScene()
+        self.view = QGraphicsView(self.scene)
+        self.view.setRenderHint(QPainter.Antialiasing)
+        self.view.setBackgroundBrush(QBrush(QColor("#FFFFFF")))
 
         main_layout.addLayout(top_layout)
-        main_layout.addLayout(bottom_layout)
-
-        main_layout.setStretch(0, 1)
-        main_layout.setStretch(1, 3)
+        main_layout.addWidget(self.view)
 
         centre.setLayout(main_layout)
         self.setCentralWidget(centre)
-        
-
 
     def add_layer(self):
-        
-        if not MLP_Functionality.layers_for_model:
+        import MLP_Functionality
+
+        manual_layers = [l for l in MLP_Functionality.layers_for_model if l not in ("Embedding", "Flatten")]
+
+        if len(manual_layers) >= 6: # total size is 8, we exclude embedding and flatten so 6 left
+            return
+
+        if not MLP_Functionality.layers_for_model: # if empty
             MLP_Functionality.load_layers("Embedding")
             MLP_Functionality.load_layers("Flatten")
 
-        selected_layer = self.layer_combo.currentText()
-        MLP_Functionality.load_layers(selected_layer)
+        MLP_Functionality.load_layers(self.layer_combo.currentText())
 
-    def print_layers(self):
-        for i,text in enumerate(MLP_Functionality.layers_for_model):
-            print(f"Layer {i+1} --> ", text)
+    def build_graph(self):
+        import MLP_Functionality
+
+        self.scene.clear()
+        MLP_Functionality.create_graph(self.scene)
+
         

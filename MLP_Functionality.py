@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 # vocab
 
+file = -1
 char_to_integer = {}
 integer_to_char = {}
 
@@ -43,15 +44,6 @@ parameters = []
 niu = -1
 average_loss = -1
 
-def get_default(): # this , upon call, will return the default values I've set from a prev project
-    global block_size, number_of_embeddings, neuron_number_per_layer, split
-
-    block_size = 3
-    number_of_embeddings = 10
-    neuron_number_per_layer = 200
-    split = [0.8, 0.9]
-
-
 def convert_to_alphabet( file ): # takes the imported file / sample as training input
     global char_to_integer, integer_to_char
     chars = sorted(list(set(''.join(file)))) # creates an alphabet based on the characters present
@@ -80,9 +72,10 @@ def build_dataset( data ):
     return x, y
 
 def apply_split( data ):
-    global split, train_x, train_y, dev_x, dev_y
+    global split
+    global train_x, train_y, dev_x, dev_y, test_x, test_y
 
-    if split == -1: # i will add more when the time comes
+    if len(split) < 2: # i will add more when the time comes
         print("Error, split is default value. Unknown cause of error")
         return
 
@@ -102,7 +95,7 @@ def load_layers( layer ): # helper func to add the layers selected into our futu
     layers_for_model.append(layer)
 
 def create_model(): # create model
-    global layers_for_model, model
+    global layers_for_model, model, vocab_size
 
     model = []
     model.append(MLP_Classes.Embedding(vocab_size, number_of_embeddings))
@@ -110,10 +103,13 @@ def create_model(): # create model
     
     fan_in = number_of_embeddings*block_size # this is for first layer after Flatten()
 
-    for layer in layers_for_model:
+    for i,layer in enumerate(layers_for_model):
         if layer == "Linear": # only linear layer changes output to number of neurons afterwards
-            model.append(MLP_Classes.Linear(fan_in, neuron_number_per_layer))
-            fan_in = neuron_number_per_layer
+            if i == len(layers_for_model) - 1:
+                model.append(MLP_Classes.Linear(fan_in, vocab_size))
+            else:
+                model.append(MLP_Classes.Linear(fan_in, neuron_number_per_layer))
+                fan_in = neuron_number_per_layer
 
         if layer == "Tanh":
             model.append(MLP_Classes.Tanh())
@@ -123,8 +119,9 @@ def create_model(): # create model
 
     model = MLP_Classes.Sequential(model) # makes it a sequential obj so when we do model() it goes thru all layers
 
-def train( tx, ty ):
-    global model, parameters, max_steps, batch_size, train_x, train_y, niu, average_loss
+def train():
+    global model, parameters, max_steps
+    global batch_size, train_x, train_y, niu, average_loss
 
     with torch.no_grad(): # we dont need gradient, this is just for a lil more accuracy
         for i in reversed(model.layers):
@@ -163,7 +160,9 @@ def train( tx, ty ):
 
 @torch.no_grad()
 def compare_loss( split ):
-    global model, train_x, train_y, dev_x, dev_y, test_x, test_y, average_loss
+    global model
+    global train_x, train_y, dev_x, dev_y, test_x, test_y
+    global average_loss
 
     for layer in model.layers: # only batchnorm has this attribute
         if isinstance(layer, MLP_Classes.BatchNorm1d):
@@ -174,4 +173,84 @@ def compare_loss( split ):
 
     loss1 = F.cross_entropy(x_t, y_a) # computes on a smaller part, using a global estimate if its batchnorm
 
-    print(abs(loss1.item() - average_loss.item())/abs(loss1.item())) # relative error, i prefer it since it gives %
+    print(f"Relative error  between avg. loss and {split} loss : {abs(loss1.item() - average_loss)/abs(loss1.item()):.4f}%") # relative error, i prefer it since it gives %
+# put it at 4 decimal precision, maybe ill ask for user epsilon im too lazy rn tho
+
+def generate_samples( sample_number ):
+    global block_size, model
+    global integer_to_char
+
+    for layer in model.layers: # only batchnorm has this attribute
+        if isinstance(layer, MLP_Classes.BatchNorm1d):
+            layer.training = False
+
+    for _ in range(sample_number): # number of samples
+        count = 0 # this is a special rule by me, just looks nice i dont like having words over length10 or names
+        out = [] # will store the integers associated to the chars
+        context_window = [0] * block_size # context
+        while True:
+            count += 1 # increase length
+            random_name = torch.tensor([context_window]) # without [] its only 1 shape instead of 2, breaks batchnorm
+            random_name = model(random_name) # after these, we now have the alphabet with some values that we want into probabilities
+
+            logits = random_name
+            probs = F.softmax(logits, dim=1) # we got probs
+            index = torch.multinomial(probs, num_samples=1).item() # since this asks for a discrete variable, we can now choose
+
+            if index == 0 or count >10: # if its special token leave
+                break
+
+            context_window = context_window[1:] + [index]
+            out.append(index)
+
+        print(''.join(integer_to_char[i] for i in out)) # just converts to letters
+
+def generate_default_mlp(): # basic mlp configuration from previous project, use if u forget to complete or lazy eval
+    global file, block_size, number_of_embeddings, neuron_number_per_layer
+    global split, vocab_size, layers_for_model, max_steps
+    global train_x, train_y, dev_x, dev_y, test_x, test_y, niu, batch_size
+
+    try: # i will change to /home path so everyone can try, i will also specify where to upload
+        file = open('/home/vlad/python/names.txt','r').read().splitlines()
+    except FileNotFoundError:
+        print("File not found")
+        return
+
+    block_size = 3
+    number_of_embeddings = 10 # each char will have 10 embeddings
+    neuron_number_per_layer = 200 # 200 neurons per layer
+    split = [0.8, 0.9] # 80 10 10
+    max_steps = 175000
+    niu = 0.1 # learning rate
+    batch_size = 32
+
+    convert_to_alphabet(file)
+    vocab_size = len(char_to_integer)
+
+    apply_split(file)
+
+    layers_for_model.clear()
+    layers_for_model.extend(["Linear", "BatchNorm1d", "Tanh", "Linear"]) # how the model is
+
+    create_model()
+    
+def create_graph( scene ):
+    global layers_for_model
+    gap = 150 # space between nodes
+    start_x, y = 50, 0 # start coords
+    nodes = [] # will hold nodes
+
+    for i,layer in enumerate(layers_for_model):
+        label = layer # takes name
+        x = start_x + i*gap # formula to be horizontal
+        node = MLP_Classes.Node(label, x, y) # creates node
+        scene.addItem(node) # adds it to scene
+        nodes.append(node)
+
+    for i in range(len(nodes)-1):
+        nodes[i].connect_to(nodes[i+1]) # now just connects nodes
+
+#generate_default_mlp()
+#train()
+#compare_loss("train")
+#generate_samples(20)
