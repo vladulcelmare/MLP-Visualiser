@@ -2,6 +2,9 @@ import random
 import torch
 import torch.nn.functional as F
 import sys
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
+
 from PySide6.QtCore import (
     Qt,
     QRectF,
@@ -17,12 +20,17 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QTextEdit,
+    QTabWidget,
     QPushButton,
     QGraphicsScene,
     QGraphicsView,
     QGraphicsRectItem,
     QGraphicsTextItem,
-    QGraphicsLineItem
+    QGraphicsLineItem,
+    QSplitter,
+    QGroupBox,
+    QFormLayout,
+    QLineEdit
 )
 from PySide6.QtGui import (
     QPen,
@@ -153,8 +161,8 @@ class Node(QGraphicsRectItem):
 
         self.setPos(x, y) # sets position of node
 
-        self.setBrush(QBrush(QColor("#FFFFFF"))) # dark fill
-        self.setPen(QPen(QColor("#000000"), 2)) # light blue border
+        self.setBrush(QBrush(QColor("#FFFFFF"))) # white fill
+        self.setPen(QPen(QColor("#000000"), 2)) # black border
         
         self._label = QGraphicsTextItem(label, parent=self)
         self._center_label()
@@ -162,16 +170,16 @@ class Node(QGraphicsRectItem):
     def _center_label(self):
         text_rect = self._label.boundingRect() # takes the bounds of the text
         self._label.setPos((self.width - text_rect.width())/2, (self.height - text_rect.height())/2)
-        # good formula to center, thanks web
+        # sets text to center ( -w/2 -h/2 )
 
-    def center(self) -> QPointF: # for retunr type, we add y since y grows downwards apparently in pyside graph thingamajig
+    def center(self) -> QPointF: # for retunr type, we add y since y grows downwards
         return self.pos() + QPointF(self.width / 2, self.height / 2)
  
-    def right_port(self) -> QPointF:
-        return self.pos() + QPointF(self.width, self.height / 2)
+    def top_port(self) -> QPointF: # goes from most left to top half
+        return self.pos() + QPointF(self.width / 2, 0)
  
-    def left_port(self) -> QPointF:
-        return self.pos() + QPointF(0, self.height / 2)
+    def bottom_port(self) -> QPointF: # goes from centre to bottom in straight line
+        return self.center() + QPointF(0, self.height / 2)
         
     def connect_to(self, other: "Node"):
         scene = self.scene()
@@ -179,8 +187,8 @@ class Node(QGraphicsRectItem):
             print("Error. Scene hasn't been created yet")
             return
 
-        p1 = self.right_port() # right mid of n1
-        p2 = other.left_port() # left mid of n2
+        p1 = self.bottom_port() # bottom mid of n1
+        p2 = other.top_port() # top mid of n2
 
         pen = QPen(QColor("#000000"), 2)
         pen.setCapStyle(Qt.RoundCap)
@@ -190,8 +198,8 @@ class Node(QGraphicsRectItem):
         # arrowhead, nice formula thanks web!
         tip = p2
         ah = 10
-        wing1 = QPointF(tip.x() - ah, tip.y() - ah * 0.5)
-        wing2 = QPointF(tip.x() - ah, tip.y() + ah * 0.5)
+        wing1 = QPointF(tip.x() - ah, tip.y() - ah * 0.75)
+        wing2 = QPointF(tip.x() + ah, tip.y() - ah * 0.75)
 
         scene.addLine(QLineF(tip, wing1), pen)
         scene.addLine(QLineF(tip, wing2), pen)
@@ -208,37 +216,31 @@ class MainWindow(QMainWindow):
     def create_main_window(self):
         centre = QWidget()
         main_layout = QVBoxLayout()
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tab1 = QWidget()
+        self.tab2 = QWidget()
+        self.tab3 = QWidget()
 
-        # top layer
+        # first tab -> visual plot for layers + graph
+        
+        self.setup_tab1()
+        self.tabs.addTab(self.tab1, "Visualiser")
 
-        top_layout = QVBoxLayout()
-        lab1 = QLabel("Select layer type")
-        lab1.setAlignment(Qt.AlignCenter)
-        top_layout.addWidget(lab1)
+        # second tab -> hyperparameters + importing
 
-        self.layer_combo = QComboBox()
-        self.layer_combo.addItems(["Linear", "Tanh", "BatchNorm1d"])
-        top_layout.addWidget(self.layer_combo)
+        self.setup_tab2()
+        self.tabs.addTab(self.tab2, "Hyperparameters")
+        
+        # third tab -> manual config + train
 
-        add_b = QPushButton("Add layer")
-        add_b.clicked.connect(self.add_layer)
-        top_layout.addWidget(add_b)
 
-        print_b = QPushButton("Build graph")
-        print_b.clicked.connect(self.build_graph)
-        top_layout.addWidget(print_b)
+        self.tabs.addTab(self.tab3, "Manual Setup")
 
-        # bottom layer
+        
+        main_layout.addWidget(self.tabs)
 
-        self.scene = QGraphicsScene()
-        self.view = QGraphicsView(self.scene)
-        self.view.setRenderHint(QPainter.Antialiasing)
-        self.view.setBackgroundBrush(QBrush(QColor("#FFFFFF")))
-
-        main_layout.addLayout(top_layout)
-        main_layout.addWidget(self.view)
-
-        centre.setLayout(main_layout)
+        centre.setLayout(main_layout) 
         self.setCentralWidget(centre)
 
     def add_layer(self):
@@ -261,4 +263,88 @@ class MainWindow(QMainWindow):
         self.scene.clear()
         MLP_Functionality.create_graph(self.scene)
 
+    def setup_tab1(self):
         
+        tab1_layout = QVBoxLayout(self.tab1)
+
+        # top layer
+        
+        lab1 = QLabel("Select layer type")
+        lab1.setAlignment(Qt.AlignCenter)
+        lab1.setMaximumHeight(15)
+        tab1_layout.addWidget(lab1)
+
+        self.layer_combo = QComboBox()
+        self.layer_combo.addItems(["Linear", "Tanh", "BatchNorm1d"])
+        tab1_layout.addWidget(self.layer_combo)
+
+        add_b = QPushButton("Add layer")
+        add_b.clicked.connect(self.add_layer)
+        tab1_layout.addWidget(add_b)
+
+        print_b = QPushButton("Build graph")
+        print_b.clicked.connect(self.build_graph)
+        tab1_layout.addWidget(print_b)
+
+        # bottom layer with da scene
+
+        split = QSplitter(Qt.Orientation.Horizontal)
+
+        graph_widget = QWidget()
+        left_layout = QVBoxLayout(graph_widget)
+
+        self.scene = QGraphicsScene()
+        self.view = QGraphicsView(self.scene)
+        self.view.setRenderHint(QPainter.Antialiasing)
+        self.view.setBackgroundBrush(QBrush(QColor("#FFFFFF")))
+        self.view.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        left_layout.addWidget(self.view)
+
+        matplotlib_widget = QWidget()
+        right_layout = QVBoxLayout(matplotlib_widget)
+        self.figure = Figure(figsize=(5,4))
+        self.canvas = FigureCanvasQTAgg(self.figure)
+        right_layout.addWidget(self.canvas)
+
+        split.addWidget(graph_widget)
+        split.addWidget(matplotlib_widget)
+        split.setStretchFactor(0, 3)   # Node view gets more space
+        split.setStretchFactor(1, 2)     
+        
+        tab1_layout.addWidget(split)
+
+    def setup_tab2(self):
+
+        tab2_layout = QVBoxLayout(self.tab2)
+
+        # top layer
+
+        group = QGroupBox("Hyperparameters")
+        form = QFormLayout(group)
+
+        lr = QLineEdit()
+        epoch = QLineEdit()
+        bsize = QLineEdit()
+        nnpl = QLineEdit()
+        emb = QLineEdit()
+        blsize = QLineEdit()
+
+        form.addRow("Learning rate ->", lr)
+        form.addRow("Epochs ->", epoch)
+        form.addRow("Batch size ->", bsize)
+        form.addRow("Neurons per layer ->", nnpl)
+        form.addRow("Embeddings for characters ->", emb)
+        form.addRow("Block size ->", blsize)
+
+        tab2_layout.addWidget(group)
+
+        # bottom layer with da buttons
+        
+        selection_layout = QHBoxLayout()
+        def_btn = QPushButton("Default")
+        sel_btn = QPushButton("Apply")
+
+        selection_layout.addWidget(def_btn)
+        selection_layout.addWidget(sel_btn)
+
+        tab2_layout.addLayout(selection_layout)

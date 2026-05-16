@@ -236,19 +236,32 @@ def generate_default_mlp(): # basic mlp configuration from previous project, use
     
 def create_graph( scene ):
     global layers_for_model
-    gap = 150 # space between nodes
-    start_x, y = 50, 0 # start coords
+    gap = 75 # space between nodes
+    x, start_y = 50, 10 # start coords
     nodes = [] # will hold nodes
+    # nodes.append(MLP_Classes.Node("Input", x, start_y))
 
+    start_y += gap
     for i,layer in enumerate(layers_for_model):
         label = layer # takes name
-        x = start_x + i*gap # formula to be horizontal
+        y = start_y + (i+1)*gap # formula to be vertical
         node = MLP_Classes.Node(label, x, y) # creates node
         scene.addItem(node) # adds it to scene
         nodes.append(node)
 
-    for i in range(len(nodes)-1):
-        nodes[i].connect_to(nodes[i+1]) # now just connects nodes
+    node_o = MLP_Classes.Node("Output", x, y + gap) # i added this part to add an output and input box, just looks nice:)
+    scene.addItem(node_o)
+    nodes.append(node_o)
+    
+    node_i = MLP_Classes.Node("Input", x, start_y)
+    scene.addItem(node_i)
+    nodes_fin = [node_i]
+
+    for i in nodes:
+        nodes_fin.append(i)
+
+    for i in range(len(nodes_fin)-1):
+        nodes_fin[i].connect_to(nodes_fin[i+1]) # now just connects nodes
 
 #generate_default_mlp()
 #train()
